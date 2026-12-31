@@ -17,7 +17,8 @@ type Widget struct {
 	HomeAssistantUpdates bool              `yaml:"homeassistant_updates"` // fixed read-only update count template
 	Fields               []WidgetField     `yaml:"fields"`
 	// Optional qBittorrent WebUI login; the session stays server-side.
-	QBittorrent *QBittorrentAuth `yaml:"qbittorrent_auth"`
+	QBittorrent       *QBittorrentAuth `yaml:"qbittorrent_auth"`
+	DelugePasswordEnv string           `yaml:"deluge_password_env"` // fixed Deluge session transfer-rate RPC
 }
 
 type QBittorrentAuth struct {
@@ -41,7 +42,7 @@ var headerName = regexp.MustCompile(`^[A-Za-z0-9!#$%&'*+.^_|` + "`" + `~-]+$`)
 
 func (w *Widget) Validate() error {
 	if w.File != "" {
-		if w.URL != "" || len(w.HeadersEnv) != 0 || w.JellyfinTokenEnv != "" || w.QBittorrent != nil || w.HomeAssistantUpdates || !metricFilename.MatchString(w.File) {
+		if w.URL != "" || len(w.HeadersEnv) != 0 || w.JellyfinTokenEnv != "" || w.QBittorrent != nil || w.HomeAssistantUpdates || w.DelugePasswordEnv != "" || !metricFilename.MatchString(w.File) {
 			return fmt.Errorf("file widget requires a simple JSON filename and no URL or authentication")
 		}
 	} else {
@@ -52,6 +53,11 @@ func (w *Widget) Validate() error {
 		for h, e := range w.HeadersEnv {
 			if !headerName.MatchString(h) || !envName.MatchString(e) || strings.EqualFold(h, "host") || strings.EqualFold(h, "content-length") {
 				return fmt.Errorf("invalid widget header or environment reference")
+			}
+		}
+		if w.DelugePasswordEnv != "" {
+			if !envName.MatchString(w.DelugePasswordEnv) || u.Path != "/json" || u.RawQuery != "" || u.RawPath != "" || w.HomeAssistantUpdates || w.JellyfinTokenEnv != "" || w.QBittorrent != nil {
+				return fmt.Errorf("deluge_password_env requires /json and cannot be combined with another special authentication mode")
 			}
 		}
 		if w.HomeAssistantUpdates {

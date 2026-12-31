@@ -54,3 +54,45 @@ func TestHomeAssistantUpdateValidation(t *testing.T) {
 		t.Fatal("file and HA template accepted")
 	}
 }
+
+func TestMultipleWidgetValidation(t *testing.T) {
+	w := &Widget{URL: "https://example.test", Fields: []WidgetField{{Label: "Count"}}}
+	a := App{Widgets: []*Widget{w, w}}
+	if err := a.validateWidgets(); err != nil {
+		t.Fatal(err)
+	}
+	a.Widget = w
+	if a.validateWidgets() == nil {
+		t.Fatal("mixed widget modes accepted")
+	}
+	a.Widget = nil
+	a.Widgets = []*Widget{w, w, w, w}
+	if a.validateWidgets() == nil {
+		t.Fatal("four fields accepted")
+	}
+	a.Widgets = []*Widget{nil}
+	if a.validateWidgets() == nil {
+		t.Fatal("null source accepted")
+	}
+}
+func TestDelugeWidgetValidation(t *testing.T) {
+	good := Widget{URL: "http://deluge.example.test:8112/json", DelugePasswordEnv: "DELUGE_PASSWORD", Fields: []WidgetField{{Label: "Down"}}}
+	if err := good.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	bad := good
+	bad.URL = "http://deluge.example.test:8112/other"
+	if bad.Validate() == nil {
+		t.Fatal("invalid RPC endpoint")
+	}
+	bad = good
+	bad.HomeAssistantUpdates = true
+	if bad.Validate() == nil {
+		t.Fatal("mixed RPC types accepted")
+	}
+	bad = good
+	bad.File = "local.json"
+	if bad.Validate() == nil {
+		t.Fatal("mixed file and RPC accepted")
+	}
+}
