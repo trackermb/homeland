@@ -196,11 +196,40 @@ type App struct {
 	Description string       `yaml:"description"`
 	HealthCheck *HealthCheck `yaml:"healthcheck,omitempty"`
 	Widget      *Widget      `yaml:"widget,omitempty" json:"-"`
+	Widgets     []*Widget    `yaml:"widgets,omitempty" json:"-"`
 	// Source tracks where this app was discovered ("yaml" or "docker")
 	Source string `yaml:"-"`
 	// ContainerState is the Docker state ("running", "exited", ...) of a
 	// discovered app, and empty for YAML apps.
 	ContainerState string `yaml:"-"`
+}
+
+// MetricWidgets preserves the legacy single-source configuration and supports
+// multiple sources in the same card without changing its layout.
+func (a App) MetricWidgets() []*Widget {
+	if a.Widget != nil {
+		return []*Widget{a.Widget}
+	}
+	return a.Widgets
+}
+func (a App) validateWidgets() error {
+	if a.Widget != nil && len(a.Widgets) != 0 {
+		return fmt.Errorf("use widget or widgets, not both")
+	}
+	fields := 0
+	for _, w := range a.MetricWidgets() {
+		if w == nil {
+			return fmt.Errorf("null widget")
+		}
+		if err := w.Validate(); err != nil {
+			return err
+		}
+		fields += len(w.Fields)
+	}
+	if fields > 3 {
+		return fmt.Errorf("app widgets require at most three combined fields")
+	}
+	return nil
 }
 
 // ContainerStopped reports whether the app is a Docker container that is not running.
@@ -542,10 +571,8 @@ func validate(cfg *Config) error {
 	for _, g := range cfg.Groups {
 		for i := range g.Apps {
 			app := &g.Apps[i]
-			if app.Widget != nil {
-				if err := app.Widget.Validate(); err != nil {
-					return fmt.Errorf("app %q: %w", app.Name, err)
-				}
+			if err := app.validateWidgets(); err != nil {
+				return fmt.Errorf("app %q: %w", app.Name, err)
 			}
 			if app.HealthCheck == nil {
 				continue

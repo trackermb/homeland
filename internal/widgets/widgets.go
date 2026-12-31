@@ -103,9 +103,7 @@ func (c *Collector) refresh(ctx context.Context, cfg *config.Config) {
 	all = append(all, cfg.Settings.ContainerCountWidgets...)
 	for _, g := range cfg.Groups {
 		for _, a := range g.Apps {
-			if a.Widget != nil {
-				all = append(all, a.Widget)
-			}
+			all = append(all, a.MetricWidgets()...)
 		}
 	}
 	next := make(map[*config.Widget][]Value)
@@ -146,8 +144,9 @@ func (c *Collector) refresh(ctx context.Context, cfg *config.Config) {
 // Each configured source owns its HTTP client and cookie jar. Failed
 // qBittorrent logins back off, instead of attempting a login every poll.
 type session struct {
-	client     *http.Client
-	loginRetry time.Time
+	client              *http.Client
+	loginRetry          time.Time
+	delugeAuthenticated bool
 }
 
 func newSession() *session {
@@ -216,7 +215,7 @@ func (s *session) fetch(ctx context.Context, w *config.Widget) []Value {
 		}
 		req.Header.Set("Accept", "application/json")
 		if body != nil {
-			if w.HomeAssistantUpdates {
+			if w.HomeAssistantUpdates || w.DelugePasswordEnv != "" {
 				req.Header.Set("Content-Type", "application/json")
 			} else {
 				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -228,6 +227,9 @@ func (s *session) fetch(ctx context.Context, w *config.Widget) []Value {
 			req.Header.Set("Referer", u.Scheme+"://"+u.Host+"/")
 		}
 		return s.client.Do(req)
+	}
+	if w.DelugePasswordEnv != "" {
+		return s.delugeValues(w, request)
 	}
 	// Home Assistant's read-only template endpoint uses POST, but the
 	// request body is fixed to an aggregate count. No general POST actions.
@@ -289,6 +291,63 @@ func (s *session) fetch(ctx context.Context, w *config.Widget) []Value {
 		return unavailable(w)
 	}
 	return parseValues(w, b)
+}
+
+// delugeValues authenticates the per-widget cookie jar and reads only
+// aggregate payload transfer rates. No configurable RPC methods or torrent data.
+func (s *session) delugeValues(w *config.Widget, request func(string, string, io.Reader) (*http.Response, error)) []Value {
+	if w.Validate() != nil {
+		return unavailable(w)
+	}
+	rpc := func(method string, params []any, id int) (json.RawMessage, error) {
+		body, err := json.Marshal(map[string]any{"method": method, "params": params, "id": id})
+		if err != nil {
+			return nil, err
+		}
+		r, err := request(http.MethodPost, w.URL, strings.NewReader(string(body)))
+		if err != nil {
+			return nil, err
+		}
+		defer r.Body.Close()
+		if r.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("Deluge request failed")
+		}
+		b, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
+		if err != nil || len(b) > maxBody {
+			return nil, fmt.Errorf("Deluge response failed")
+		}
+		var reply struct {
+			ID     int             `json:"id"`
+			Result json.RawMessage `json:"result"`
+			Error  json.RawMessage `json:"error"`
+		}
+		if json.Unmarshal(b, &reply) != nil || reply.ID != id || len(reply.Result) == 0 || (len(reply.Error) != 0 && string(reply.Error) != "null") {
+			return nil, fmt.Errorf("Deluge RPC error")
+		}
+		return reply.Result, nil
+	}
+	if !s.delugeAuthenticated {
+		if time.Now().Before(s.loginRetry) {
+			return unavailable(w)
+		}
+		password, ok := os.LookupEnv(w.DelugePasswordEnv)
+		if !ok || password == "" {
+			return unavailable(w)
+		}
+		s.loginRetry = time.Now().Add(5 * time.Minute)
+		result, err := rpc("auth.login", []any{password}, 1)
+		if err != nil || string(result) != "true" {
+			return unavailable(w)
+		}
+		s.delugeAuthenticated = true
+		s.loginRetry = time.Time{}
+	}
+	result, err := rpc("core.get_session_status", []any{[]string{"payload_download_rate", "payload_upload_rate"}}, 2)
+	if err != nil {
+		s.delugeAuthenticated = false
+		return unavailable(w)
+	}
+	return parseValues(w, result)
 }
 
 func parseValues(w *config.Widget, b []byte) []Value {

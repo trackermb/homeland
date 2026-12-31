@@ -57,14 +57,14 @@
                     {{end}}
                 </div>
 
-                {{if $app.Widget}}
+                {{if $app.MetricWidgets}}
                 <div class="card-metrics" aria-label="Live metrics">
-                    {{range index $.WidgetValues $app.Widget}}
+                    {{range $source := $app.MetricWidgets}}{{range index $.WidgetValues $source}}
                     <div class="card-metric" title="{{.Label}}{{if eq .Level "unavailable"}} unavailable{{end}}">
                         <span class="card-metric-label">{{.Label}}</span>
                         <span class="card-metric-value {{if eq .Level "warning"}}metric-warning{{else if eq .Level "critical"}}metric-critical{{else if eq .Level "unavailable"}}metric-unavailable{{end}}">{{.Text}}</span>
                     </div>
-                    {{end}}
+                    {{end}}{{end}}
                 </div>
                 {{end}}
 

@@ -50,6 +50,14 @@ groups:
         url: https://books.example
         icon: audiobookshelf
         description: Audiobooks
+        widgets:
+          # Replace placeholders with your own library IDs.
+          - url: http://audiobookshelf:80/api/libraries/AUDIOBOOK_LIBRARY_ID/stats
+            headers_env: {Authorization: AUDIOBOOKSHELF_AUTH}
+            fields: [{label: Audiobooks, path: totalItems}]
+          - url: http://audiobookshelf:80/api/libraries/BOOK_LIBRARY_ID/stats
+            headers_env: {Authorization: AUDIOBOOKSHELF_AUTH}
+            fields: [{label: Books, path: totalItems}]
       - name: Seerr
         url: https://seerr.example
         icon: seerr
@@ -98,6 +106,12 @@ groups:
         url: https://deluge.example
         icon: deluge
         description: Torrent client
+        widget:
+          url: http://deluge:8112/json
+          deluge_password_env: DELUGE_PASSWORD
+          fields:
+            - {label: Down, path: payload_download_rate, format: bytes_per_second}
+            - {label: Up, path: payload_upload_rate, format: bytes_per_second}
   - name: Infrastructure
     apps:
       - name: Arcane

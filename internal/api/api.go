@@ -301,8 +301,8 @@ func (h *Handler) widgetValues(groups []config.Group) map[*config.Widget][]widge
 	out := make(map[*config.Widget][]widgets.Value)
 	for _, g := range groups {
 		for _, a := range g.Apps {
-			if a.Widget != nil {
-				out[a.Widget] = h.Widgets.Values(a.Widget)
+			for _, w := range a.MetricWidgets() {
+				out[w] = h.Widgets.Values(w)
 			}
 		}
 	}

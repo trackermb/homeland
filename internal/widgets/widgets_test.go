@@ -268,3 +268,74 @@ func TestCombinedContainerTotal(t *testing.T) {
 		t.Fatal("stale source", v)
 	}
 }
+
+func TestDelugeSessionTransferRates(t *testing.T) {
+	t.Setenv("DELUGE_TEST_PASSWORD", "test-pass")
+	var logins atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/json" || r.Header.Get("Content-Type") != "application/json" {
+			w.WriteHeader(400)
+			return
+		}
+		var req struct {
+			Method string
+			Params []json.RawMessage
+			ID     int
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil {
+			w.WriteHeader(400)
+			return
+		}
+		switch req.Method {
+		case "auth.login":
+			logins.Add(1)
+			if req.ID != 1 || len(req.Params) != 1 || string(req.Params[0]) != `"test-pass"` {
+				w.WriteHeader(403)
+				return
+			}
+			http.SetCookie(w, &http.Cookie{Name: "_session_id", Value: "session"})
+			fmt.Fprint(w, `{"id":1,"result":true,"error":null}`)
+		case "core.get_session_status":
+			if req.ID != 2 || len(req.Params) != 1 || string(req.Params[0]) != `["payload_download_rate","payload_upload_rate"]` {
+				w.WriteHeader(400)
+				return
+			}
+			cookie, err := r.Cookie("_session_id")
+			if err != nil || cookie.Value != "session" {
+				w.WriteHeader(401)
+				return
+			}
+			fmt.Fprint(w, `{"id":2,"result":{"payload_download_rate":2048,"payload_upload_rate":0},"error":null}`)
+		default:
+			t.Errorf("unexpected method")
+			w.WriteHeader(400)
+		}
+	}))
+	defer srv.Close()
+	w := &config.Widget{URL: srv.URL + "/json", DelugePasswordEnv: "DELUGE_TEST_PASSWORD", Fields: []config.WidgetField{{Label: "Down", Path: "payload_download_rate", Format: "bytes_per_second"}, {Label: "Up", Path: "payload_upload_rate", Format: "bytes_per_second"}}}
+	s := newSession()
+	for i := 0; i < 2; i++ {
+		if v := s.fetch(context.Background(), w); v[0].Text != "2.0 KiB/s" || v[1].Text != "0.0 B/s" {
+			t.Fatal(v)
+		}
+	}
+	if logins.Load() != 1 {
+		t.Fatal("unexpected login count", logins.Load())
+	}
+}
+func TestMultipleAppWidgetCollection(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{"totalItems":7}`) }))
+	defer srv.Close()
+	source := func(label string) *config.Widget {
+		return &config.Widget{URL: srv.URL, Fields: []config.WidgetField{{Label: label, Path: "totalItems"}}}
+	}
+	books, audio := source("Books"), source("Audiobooks")
+	cfg := &config.Config{Groups: []config.Group{{Apps: []config.App{{Name: "Library", Widgets: []*config.Widget{books, audio}}}}}}
+	c := New()
+	c.refresh(context.Background(), cfg)
+	for _, w := range []*config.Widget{books, audio} {
+		if v := c.Values(w); v[0].Text != "7" {
+			t.Fatal(v)
+		}
+	}
+}
