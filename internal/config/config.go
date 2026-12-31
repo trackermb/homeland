@@ -124,6 +124,7 @@ type Settings struct {
 	LogoSize string `yaml:"logo_size"`
 	// MetricsPosition is below (the current strip) or header (same row as the title).
 	MetricsPosition string    `yaml:"metrics_position"`
+	CompactHeader   bool      `yaml:"compact_header"`
 	Notify          NotifyCfg `yaml:"notify"`
 	Auth            AuthCfg   `yaml:"auth"`
 	HealthCheck     HealthCfg `yaml:"health_check"`

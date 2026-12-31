@@ -409,8 +409,7 @@ settings:
   header_widgets:
     - file: vm-summary.json
       fields:
-        - {label: VMs running, path: running}
-        - {label: VMs offline, path: offline, amber_at: 1}
+        - {label: Active VMs, path: running, total_path: total, format: ratio}
 ```
 
 A host-side collector can summarize its VM status without giving Homeland
@@ -425,3 +424,13 @@ For Jellyfin versions that disable legacy authentication, configure
 constructs the standard `Authorization: MediaBrowser Token="..."` header
 server-side from the existing API token. The raw token never appears in
 the YAML, API response, or browser HTML.
+
+
+For a compact single-row status strip on wide desktops, use
+`settings.metrics_position: header` and `settings.compact_header: true`.
+The outer header width stays unchanged, items are vertically centered and
+spaces/meters shrink; smaller windows retain wrapping. If a very large number
+of metrics is configured, the wide strip can scroll horizontally instead of
+overflowing the page. Widget fields can use `format: ratio` with `total_path`
+to display two integer counts as a zero-padded pair, e.g. `01/01`. A missing
+or inconsistent denominator is shown as unavailable.

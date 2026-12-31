@@ -8,6 +8,7 @@ settings:
   title: Homeland
   theme: dark
   metrics_position: header
+  compact_header: true
   hide_calendar: true
   align_sidebar: true
   cpu_temperature: true
@@ -22,8 +23,7 @@ settings:
   # header_widgets:
   #   - file: vm-summary.json # local read-only collector output
   #     fields:
-  #       - {label: VMs running, path: running}
-  #       - {label: VMs offline, path: offline, amber_at: 1}
+  #       - {label: Active VMs, path: running, total_path: total, format: ratio}
 groups:
   - name: Media
     apps:

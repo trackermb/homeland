@@ -186,3 +186,19 @@ func TestModernJellyfinAuth(t *testing.T) {
 		t.Fatal(v)
 	}
 }
+
+func TestRatioMetric(t *testing.T) {
+	w := &config.Widget{File: "vm-summary.json", Fields: []config.WidgetField{{Label: "Active VMs", Path: "running", Format: "ratio", TotalPath: "total"}}}
+	if err := w.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ data, want string }{{`{"running":1,"total":1}`, "01/01"}, {`{"running":2,"total":12}`, "02/12"}, {`{"running":0,"total":0}`, "00/00"}, {`{"running":12,"total":105}`, "12/105"}, {`{"running":2,"total":1}`, "—"}, {`{"running":1.5,"total":2}`, "—"}, {`{"running":1}`, "—"}} {
+		if v := parseValues(w, []byte(tc.data)); v[0].Text != tc.want {
+			t.Fatalf("%s: got %q want %q", tc.data, v[0].Text, tc.want)
+		}
+	}
+	w.Fields[0].TotalPath = ""
+	if w.Validate() == nil {
+		t.Fatal("ratio accepted without denominator")
+	}
+}

@@ -28,6 +28,7 @@ type WidgetField struct {
 	Label        string   `yaml:"label"`
 	Path         string   `yaml:"path"`          // dot-separated object keys; empty is the JSON root
 	Format       string   `yaml:"format"`        // number (default), count, bytes_per_second, boolean
+	TotalPath    string   `yaml:"total_path"`    // denominator path for ratio format
 	WherePresent string   `yaml:"where_present"` // count only: include items with this non-null field
 	AmberAt      *float64 `yaml:"amber_at"`
 	RedAt        *float64 `yaml:"red_at"`
@@ -76,9 +77,12 @@ func (w *Widget) Validate() error {
 			return fmt.Errorf("widget field label must be 1–30 characters")
 		}
 		switch f.Format {
-		case "", "number", "count", "bytes_per_second", "boolean":
+		case "", "number", "count", "bytes_per_second", "boolean", "ratio":
 		default:
 			return fmt.Errorf("unknown widget field format")
+		}
+		if (f.Format == "ratio") != (strings.TrimSpace(f.TotalPath) != "") {
+			return fmt.Errorf("total_path is required only for ratio format")
 		}
 		if f.WherePresent != "" && f.Format != "count" {
 			return fmt.Errorf("where_present requires count format")

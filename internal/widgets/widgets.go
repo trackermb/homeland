@@ -263,7 +263,17 @@ func parseValues(w *config.Widget, b []byte) []Value {
 		if !ok {
 			continue
 		}
-		text, n, ok := format(val, f)
+		var text string
+		var n float64
+		if f.Format == "ratio" {
+			total, found := lookup(data, f.TotalPath)
+			if !found {
+				continue
+			}
+			text, n, ok = formatRatio(val, total)
+		} else {
+			text, n, ok = format(val, f)
+		}
 		if !ok {
 			continue
 		}
@@ -293,6 +303,17 @@ func lookup(data any, path string) (any, bool) {
 		}
 	}
 	return data, true
+}
+
+// formatRatio displays counts as zero-padded pairs, with no fractional,
+// negative or inconsistent totals accepted from the source.
+func formatRatio(value, total any) (string, float64, bool) {
+	v, vok := value.(float64)
+	t, tok := total.(float64)
+	if !vok || !tok || v < 0 || t < 0 || v > t || math.Trunc(v) != v || math.Trunc(t) != t || math.IsInf(v, 0) || math.IsInf(t, 0) || math.IsNaN(v) || math.IsNaN(t) {
+		return "", 0, false
+	}
+	return fmt.Sprintf("%02.0f/%02.0f", v, t), v, true
 }
 
 func format(data any, f config.WidgetField) (string, float64, bool) {

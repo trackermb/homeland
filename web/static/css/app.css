@@ -139,6 +139,35 @@
     @apply justify-end;
   }
 
+  /* Wide desktop status strip: keep the existing outer header width, align
+     metrics with the logo, and distribute compact items across the row. */
+  @media (min-width: 1280px) {
+    .metrics-header-compact {
+      margin-left: clamp(1rem, 4vw, 6rem);
+      min-width: 0;
+    }
+    .metrics-header-compact > div {
+      justify-content: space-between;
+      align-items: center;
+      column-gap: clamp(.375rem, .65vw, .75rem);
+      row-gap: .25rem;
+    }
+    .metrics-header-compact > div > div {
+      gap: .25rem;
+      white-space: nowrap;
+    }
+    .metrics-header-compact .meter {
+      width: clamp(1rem, 2.2vw, 2.75rem);
+    }
+  }
+  @media (min-width: 1600px) {
+    .metrics-header-compact > div {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: thin;
+    }
+  }
+
   /* Status dot with a soft halo */
   .status-dot {
     @apply inline-block h-2 w-2 shrink-0 rounded-full;
