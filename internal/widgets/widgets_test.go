@@ -231,3 +231,40 @@ func TestHomeAssistantUpdates(t *testing.T) {
 		t.Fatal(v)
 	}
 }
+
+func TestCombinedContainerTotal(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/local":
+			fmt.Fprint(w, `{"total":37}`)
+		case "/vm":
+			fmt.Fprint(w, `{"total":5}`)
+		case "/fraction":
+			fmt.Fprint(w, `{"total":2.5}`)
+		default:
+			w.WriteHeader(503)
+		}
+	}))
+	defer srv.Close()
+	source := func(path string) *config.Widget {
+		return &config.Widget{URL: srv.URL + path, Fields: []config.WidgetField{{Label: "Containers", Path: "total"}}}
+	}
+	c := New()
+	if c.ContainerTotal(nil) != nil {
+		t.Fatal("default not preserved")
+	}
+	local, vm, failed, fraction := source("/local"), source("/vm"), source("/failed"), source("/fraction")
+	cfg := &config.Config{Settings: config.Settings{ContainerCountWidgets: []*config.Widget{local, vm, failed, fraction}}}
+	c.refresh(context.Background(), cfg)
+	if v := c.ContainerTotal([]*config.Widget{local, vm}); v.Text != "42" || v.Level != "normal" {
+		t.Fatal(v)
+	}
+	for _, bad := range []*config.Widget{failed, fraction, nil} {
+		if v := c.ContainerTotal([]*config.Widget{local, bad}); v.Level != "unavailable" {
+			t.Fatal("partial count", v)
+		}
+	}
+	if v := c.ContainerTotal([]*config.Widget{local, source("/vm")}); v.Level != "unavailable" {
+		t.Fatal("stale source", v)
+	}
+}

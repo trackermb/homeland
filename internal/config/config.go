@@ -134,11 +134,12 @@ type Settings struct {
 	// HideThemeToggle removes the dark-mode button.
 	HideThemeToggle bool `yaml:"hide_theme_toggle"`
 	// HideReload removes the reload-config button. File watching still reloads.
-	HideReload     bool      `yaml:"hide_reload"`
-	HideCalendar   bool      `yaml:"hide_calendar"`
-	AlignSidebar   bool      `yaml:"align_sidebar"`
-	CPUTemperature bool      `yaml:"cpu_temperature"`
-	HeaderWidgets  []*Widget `yaml:"header_widgets" json:"-"`
+	HideReload            bool      `yaml:"hide_reload"`
+	HideCalendar          bool      `yaml:"hide_calendar"`
+	AlignSidebar          bool      `yaml:"align_sidebar"`
+	CPUTemperature        bool      `yaml:"cpu_temperature"`
+	HeaderWidgets         []*Widget `yaml:"header_widgets" json:"-"`
+	ContainerCountWidgets []*Widget `yaml:"container_count_widgets" json:"-"`
 }
 
 // ShowIconBackground reports whether icons keep their rounded tile.
@@ -560,6 +561,17 @@ func validate(cfg *Config) error {
 		}
 		if err := w.Validate(); err != nil {
 			return fmt.Errorf("header_widgets[%d]: %w", i, err)
+		}
+	}
+	for i, w := range cfg.Settings.ContainerCountWidgets {
+		if w == nil {
+			return fmt.Errorf("container_count_widgets[%d] must not be null", i)
+		}
+		if err := w.Validate(); err != nil {
+			return fmt.Errorf("container_count_widgets[%d]: %w", i, err)
+		}
+		if len(w.Fields) != 1 || (w.Fields[0].Format != "" && w.Fields[0].Format != "number" && w.Fields[0].Format != "count") {
+			return fmt.Errorf("container_count_widgets[%d] requires exactly one numeric count field", i)
 		}
 	}
 	for i, e := range cfg.Embeds {

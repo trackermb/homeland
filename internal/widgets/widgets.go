@@ -35,6 +35,29 @@ func New() *Collector {
 	return &Collector{values: make(map[*config.Widget][]Value), sessions: make(map[*config.Widget]*session)}
 }
 
+// ContainerTotal sums an explicitly configured set of Docker host counters.
+// A missing or invalid source makes the entire total unavailable; never
+// present a partial total as if it represented every host.
+func (c *Collector) ContainerTotal(sources []*config.Widget) *Value {
+	if len(sources) == 0 {
+		return nil
+	}
+	unavailable := &Value{Label: "Containers", Text: "—", Level: "unavailable"}
+	var total uint64
+	for _, source := range sources {
+		values := c.Values(source)
+		if len(values) != 1 || values[0].Level == "unavailable" {
+			return unavailable
+		}
+		n, err := strconv.ParseUint(values[0].Text, 10, 64)
+		if err != nil || ^uint64(0)-total < n {
+			return unavailable
+		}
+		total += n
+	}
+	return &Value{Label: "Containers", Text: strconv.FormatUint(total, 10), Level: "normal"}
+}
+
 // Values returns a copy or an explicit unavailable placeholder; stale config
 // pointers never inherit data from a different endpoint or credentials.
 func (c *Collector) Values(w *config.Widget) []Value {
@@ -77,6 +100,7 @@ func (c *Collector) Run(ctx context.Context, current func() *config.Config) {
 
 func (c *Collector) refresh(ctx context.Context, cfg *config.Config) {
 	all := append([]*config.Widget(nil), cfg.Settings.HeaderWidgets...)
+	all = append(all, cfg.Settings.ContainerCountWidgets...)
 	for _, g := range cfg.Groups {
 		for _, a := range g.Apps {
 			if a.Widget != nil {
