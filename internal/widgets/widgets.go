@@ -147,6 +147,8 @@ type session struct {
 	client              *http.Client
 	loginRetry          time.Time
 	delugeAuthenticated bool
+	homebridgeToken     string
+	homebridgeExpires   time.Time
 }
 
 func newSession() *session {
@@ -213,9 +215,12 @@ func (s *session) fetch(ctx context.Context, w *config.Widget) []Value {
 			}
 			req.Header.Set("Authorization", `MediaBrowser Token="`+token+`"`)
 		}
+		if w.Homebridge != nil && method == http.MethodGet && s.homebridgeToken != "" {
+			req.Header.Set("Authorization", "Bearer "+s.homebridgeToken)
+		}
 		req.Header.Set("Accept", "application/json")
 		if body != nil {
-			if w.HomeAssistantUpdates || w.DelugePasswordEnv != "" {
+			if w.HomeAssistantUpdates || w.DelugePasswordEnv != "" || w.Homebridge != nil {
 				req.Header.Set("Content-Type", "application/json")
 			} else {
 				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -227,6 +232,12 @@ func (s *session) fetch(ctx context.Context, w *config.Widget) []Value {
 			req.Header.Set("Referer", u.Scheme+"://"+u.Host+"/")
 		}
 		return s.client.Do(req)
+	}
+	if w.ProwlarrHealth {
+		return prowlarrValues(w, request)
+	}
+	if w.Homebridge != nil {
+		return s.homebridgeValues(w, request)
 	}
 	if w.DelugePasswordEnv != "" {
 		return s.delugeValues(w, request)
@@ -290,6 +301,133 @@ func (s *session) fetch(ctx context.Context, w *config.Widget) []Value {
 	if err != nil || len(b) > maxBody {
 		return unavailable(w)
 	}
+	return parseValues(w, b)
+}
+
+// responseJSON reads only a bounded body, discards it after decoding and
+// never returns upstream data or authentication material in an error.
+func responseJSON(r *http.Response, target any) error {
+	defer r.Body.Close()
+	if r.StatusCode != http.StatusOK {
+		return fmt.Errorf("metric request failed")
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
+	if err != nil || len(body) > maxBody || json.Unmarshal(body, target) != nil {
+		return fmt.Errorf("invalid metric response")
+	}
+	return nil
+}
+
+type widgetRequest func(string, string, io.Reader) (*http.Response, error)
+
+// prowlarrValues counts enabled indexers and distinct failure-status records.
+// Intentionally disabled indexers are excluded from both counts.
+func prowlarrValues(w *config.Widget, request widgetRequest) []Value {
+	if w.Validate() != nil {
+		return unavailable(w)
+	}
+	var indexers []struct {
+		ID     int   `json:"id"`
+		Enable *bool `json:"enable"`
+	}
+	r, err := request(http.MethodGet, w.URL, nil)
+	if err != nil || responseJSON(r, &indexers) != nil || indexers == nil {
+		return unavailable(w)
+	}
+	u, _ := url.Parse(w.URL)
+	u.Path = "/api/v1/indexerstatus"
+	var statuses []struct {
+		ID int `json:"indexerId"`
+	}
+	r, err = request(http.MethodGet, u.String(), nil)
+	if err != nil || responseJSON(r, &statuses) != nil || statuses == nil {
+		return unavailable(w)
+	}
+	failed := map[int]bool{}
+	for _, status := range statuses {
+		if status.ID <= 0 {
+			return unavailable(w)
+		}
+		failed[status.ID] = true
+	}
+	working, fail := 0, 0
+	seen := map[int]bool{}
+	for _, idx := range indexers {
+		if idx.ID <= 0 || idx.Enable == nil || seen[idx.ID] {
+			return unavailable(w)
+		}
+		seen[idx.ID] = true
+		if !*idx.Enable {
+			continue
+		}
+		if failed[idx.ID] {
+			fail++
+		} else {
+			working++
+		}
+	}
+	b, _ := json.Marshal(map[string]int{"working": working, "failed": fail})
+	return parseValues(w, b)
+}
+
+// homebridgeValues uses the existing account to obtain a short-lived token.
+// Only the fixed plugin-list GET is used after login; no update is performed.
+func (s *session) homebridgeValues(w *config.Widget, request widgetRequest) []Value {
+	if w.Validate() != nil {
+		return unavailable(w)
+	}
+	if s.homebridgeToken == "" || !time.Now().Before(s.homebridgeExpires) {
+		s.homebridgeToken = ""
+		if time.Now().Before(s.loginRetry) {
+			return unavailable(w)
+		}
+		user, ok := os.LookupEnv(w.Homebridge.UsernameEnv)
+		password, ok2 := os.LookupEnv(w.Homebridge.PasswordEnv)
+		if !ok || !ok2 || user == "" || password == "" {
+			return unavailable(w)
+		}
+		s.loginRetry = time.Now().Add(5 * time.Minute)
+		u, _ := url.Parse(w.URL)
+		u.Path = "/api/auth/login"
+		body, _ := json.Marshal(map[string]string{"username": user, "password": password})
+		r, err := request(http.MethodPost, u.String(), strings.NewReader(string(body)))
+		var auth struct {
+			Token   string `json:"access_token"`
+			Type    string `json:"token_type"`
+			Expires int    `json:"expires_in"`
+		}
+		if err != nil || responseJSON(r, &auth) != nil || auth.Token == "" || strings.ContainsAny(auth.Token, "\r\n") || !strings.EqualFold(auth.Type, "Bearer") || auth.Expires <= 0 {
+			return unavailable(w)
+		}
+		// Refresh a little ahead of expiry, limiting reuse to at most 8 hours.
+		expiry := time.Duration(min(auth.Expires, 28800)) * time.Second
+		s.homebridgeToken = auth.Token
+		s.homebridgeExpires = time.Now().Add(expiry * 9 / 10)
+		s.loginRetry = time.Time{}
+	}
+	r, err := request(http.MethodGet, w.URL, nil)
+	if err != nil {
+		return unavailable(w)
+	}
+	if r.StatusCode == http.StatusUnauthorized || r.StatusCode == http.StatusForbidden {
+		s.homebridgeToken = ""
+	}
+	var plugins []struct {
+		Update *bool `json:"updateAvailable"`
+	}
+	if responseJSON(r, &plugins) != nil || plugins == nil {
+		return unavailable(w)
+	}
+	updates := 0
+	for _, p := range plugins {
+		if p.Update == nil {
+			return unavailable(w)
+		}
+		if *p.Update {
+			updates++
+		}
+	}
+	b, _ := json.Marshal(map[string]int{"updates": updates})
 	return parseValues(w, b)
 }
 

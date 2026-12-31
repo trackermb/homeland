@@ -90,6 +90,13 @@ groups:
         url: https://prowlarr.example
         icon: prowlarr
         description: Indexer manager
+        widget:
+          url: http://prowlarr:9696/api/v1/indexer
+          prowlarr_health: true
+          headers_env: {X-Api-Key: PROWLARR_API_KEY}
+          fields:
+            - {label: Working, path: working}
+            - {label: Failed, path: failed, red_at: 1}
       - name: qBittorrent
         url: https://qbittorrent.example
         icon: qbittorrent
@@ -142,6 +149,13 @@ groups:
         url: https://homebridge.example
         icon: homebridge
         description: HomeKit bridge
+        widget:
+          url: http://homebridge:8581/api/plugins
+          homebridge_auth:
+            username_env: HOMEBRIDGE_USERNAME
+            password_env: HOMEBRIDGE_PASSWORD
+          fields:
+            - {label: Updates, path: updates, amber_at: 1}
 
 # Bookmarks retain their own order; collapsed: true makes a section start closed.
 bookmarks:

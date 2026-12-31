@@ -339,3 +339,65 @@ func TestMultipleAppWidgetCollection(t *testing.T) {
 		}
 	}
 }
+
+func TestProwlarrHealthCounts(t *testing.T) {
+	t.Setenv("PROWLARR_TEST_KEY", "test-key")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.Header.Get("X-Api-Key") != "test-key" {
+			w.WriteHeader(403)
+			return
+		}
+		switch r.URL.Path {
+		case "/api/v1/indexer":
+			fmt.Fprint(w, `[{"id":1,"enable":true},{"id":2,"enable":true},{"id":3,"enable":false}]`)
+		case "/api/v1/indexerstatus":
+			fmt.Fprint(w, `[{"indexerId":2},{"indexerId":2},{"indexerId":3}]`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+	one := 1.0
+	w := &config.Widget{URL: srv.URL + "/api/v1/indexer", ProwlarrHealth: true, HeadersEnv: map[string]string{"X-Api-Key": "PROWLARR_TEST_KEY"}, Fields: []config.WidgetField{{Label: "Working", Path: "working"}, {Label: "Failed", Path: "failed", RedAt: &one}}}
+	v := newSession().fetch(context.Background(), w)
+	if v[0].Text != "1" || v[1].Text != "1" || v[1].Level != "critical" {
+		t.Fatal(v)
+	}
+}
+func TestHomebridgeUpdatesTokenReuse(t *testing.T) {
+	t.Setenv("HB_TEST_USER", "test-user")
+	t.Setenv("HB_TEST_PASS", "test-pass")
+	var logins atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/auth/login":
+			logins.Add(1)
+			var req map[string]string
+			if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" || json.NewDecoder(r.Body).Decode(&req) != nil || req["username"] != "test-user" || req["password"] != "test-pass" {
+				w.WriteHeader(403)
+				return
+			}
+			fmt.Fprint(w, `{"access_token":"test-auth","token_type":"Bearer","expires_in":28800}`)
+		case "/api/plugins":
+			if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer test-auth" {
+				w.WriteHeader(403)
+				return
+			}
+			fmt.Fprint(w, `[{"updateAvailable":true},{"updateAvailable":false},{"updateAvailable":true}]`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+	one := 1.0
+	w := &config.Widget{URL: srv.URL + "/api/plugins", Homebridge: &config.HomebridgeAuth{UsernameEnv: "HB_TEST_USER", PasswordEnv: "HB_TEST_PASS"}, Fields: []config.WidgetField{{Label: "Updates", Path: "updates", AmberAt: &one}}}
+	s := newSession()
+	for i := 0; i < 2; i++ {
+		if v := s.fetch(context.Background(), w); v[0].Text != "2" || v[0].Level != "warning" {
+			t.Fatal(v)
+		}
+	}
+	if logins.Load() != 1 {
+		t.Fatal("token not reused")
+	}
+}

@@ -19,6 +19,13 @@ type Widget struct {
 	// Optional qBittorrent WebUI login; the session stays server-side.
 	QBittorrent       *QBittorrentAuth `yaml:"qbittorrent_auth"`
 	DelugePasswordEnv string           `yaml:"deluge_password_env"` // fixed Deluge session transfer-rate RPC
+	ProwlarrHealth    bool             `yaml:"prowlarr_health"`     // enabled indexers and reported failure status
+	Homebridge        *HomebridgeAuth  `yaml:"homebridge_auth"`     // cached token for read-only plugin update counts
+}
+
+type HomebridgeAuth struct {
+	UsernameEnv string `yaml:"username_env"`
+	PasswordEnv string `yaml:"password_env"`
 }
 
 type QBittorrentAuth struct {
@@ -42,7 +49,7 @@ var headerName = regexp.MustCompile(`^[A-Za-z0-9!#$%&'*+.^_|` + "`" + `~-]+$`)
 
 func (w *Widget) Validate() error {
 	if w.File != "" {
-		if w.URL != "" || len(w.HeadersEnv) != 0 || w.JellyfinTokenEnv != "" || w.QBittorrent != nil || w.HomeAssistantUpdates || w.DelugePasswordEnv != "" || !metricFilename.MatchString(w.File) {
+		if w.URL != "" || len(w.HeadersEnv) != 0 || w.JellyfinTokenEnv != "" || w.QBittorrent != nil || w.HomeAssistantUpdates || w.DelugePasswordEnv != "" || w.ProwlarrHealth || w.Homebridge != nil || !metricFilename.MatchString(w.File) {
 			return fmt.Errorf("file widget requires a simple JSON filename and no URL or authentication")
 		}
 	} else {
@@ -53,6 +60,27 @@ func (w *Widget) Validate() error {
 		for h, e := range w.HeadersEnv {
 			if !headerName.MatchString(h) || !envName.MatchString(e) || strings.EqualFold(h, "host") || strings.EqualFold(h, "content-length") {
 				return fmt.Errorf("invalid widget header or environment reference")
+			}
+		}
+		if w.ProwlarrHealth {
+			auth := false
+			for h := range w.HeadersEnv {
+				if strings.EqualFold(h, "x-api-key") {
+					auth = true
+				}
+			}
+			if !auth || u.Path != "/api/v1/indexer" || u.RawPath != "" || u.RawQuery != "" || w.Homebridge != nil || w.HomeAssistantUpdates || w.DelugePasswordEnv != "" || w.QBittorrent != nil || w.JellyfinTokenEnv != "" {
+				return fmt.Errorf("prowlarr_health requires /api/v1/indexer, X-Api-Key and no special authentication modes")
+			}
+		}
+		if w.Homebridge != nil {
+			if !envName.MatchString(w.Homebridge.UsernameEnv) || !envName.MatchString(w.Homebridge.PasswordEnv) || u.Path != "/api/plugins" || u.RawPath != "" || u.RawQuery != "" || w.ProwlarrHealth || w.HomeAssistantUpdates || w.DelugePasswordEnv != "" || w.QBittorrent != nil || w.JellyfinTokenEnv != "" {
+				return fmt.Errorf("homebridge_auth requires /api/plugins with username/password environment references and no other special authentication modes")
+			}
+			for h := range w.HeadersEnv {
+				if strings.EqualFold(h, "authorization") {
+					return fmt.Errorf("homebridge_auth cannot be combined with an Authorization header")
+				}
 			}
 		}
 		if w.DelugePasswordEnv != "" {

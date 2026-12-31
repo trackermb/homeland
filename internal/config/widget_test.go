@@ -96,3 +96,26 @@ func TestDelugeWidgetValidation(t *testing.T) {
 		t.Fatal("mixed file and RPC accepted")
 	}
 }
+
+func TestHealthWidgetValidation(t *testing.T) {
+	fields := []WidgetField{{Label: "Count"}}
+	prowlarr := Widget{URL: "http://prowlarr.example/api/v1/indexer", ProwlarrHealth: true, HeadersEnv: map[string]string{"X-Api-Key": "PROWLARR_KEY"}, Fields: fields}
+	homebridge := Widget{URL: "http://homebridge.example/api/plugins", Homebridge: &HomebridgeAuth{UsernameEnv: "HB_USER", PasswordEnv: "HB_PASS"}, Fields: fields}
+	for _, w := range []Widget{prowlarr, homebridge} {
+		if err := w.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		w.URL = "http://example.test/api/plugins/install"
+		if w.Validate() == nil {
+			t.Fatal("unexpected endpoint accepted")
+		}
+	}
+	prowlarr.HeadersEnv = nil
+	if prowlarr.Validate() == nil {
+		t.Fatal("missing Prowlarr key accepted")
+	}
+	homebridge.DelugePasswordEnv = "DL_PASS"
+	if homebridge.Validate() == nil {
+		t.Fatal("mixed auth modes accepted")
+	}
+}
