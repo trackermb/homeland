@@ -29,3 +29,28 @@ func TestWidgetValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestHomeAssistantUpdateValidation(t *testing.T) {
+	fields := []WidgetField{{Label: "Updates", Path: "pending"}}
+	good := Widget{URL: "http://ha.example.test:8123/api/template", HomeAssistantUpdates: true, HeadersEnv: map[string]string{"Authorization": "HA_AUTH"}, Fields: fields}
+	if err := good.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, endpoint := range []string{"http://ha.example.test/api/services/update/install", "http://ha.example.test/api/template?x=y", "http://ha.example.test/api/%74emplate"} {
+		w := good
+		w.URL = endpoint
+		if w.Validate() == nil {
+			t.Fatal("invalid endpoint accepted", endpoint)
+		}
+	}
+	w := good
+	w.HeadersEnv = nil
+	if w.Validate() == nil {
+		t.Fatal("missing auth accepted")
+	}
+	w = good
+	w.File = "ha.json"
+	if w.Validate() == nil {
+		t.Fatal("file and HA template accepted")
+	}
+}

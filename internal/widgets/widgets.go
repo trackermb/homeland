@@ -192,7 +192,11 @@ func (s *session) fetch(ctx context.Context, w *config.Widget) []Value {
 		}
 		req.Header.Set("Accept", "application/json")
 		if body != nil {
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			if w.HomeAssistantUpdates {
+				req.Header.Set("Content-Type", "application/json")
+			} else {
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			}
 		}
 		if w.QBittorrent != nil {
 			u, _ := url.Parse(w.URL)
@@ -201,7 +205,18 @@ func (s *session) fetch(ctx context.Context, w *config.Widget) []Value {
 		}
 		return s.client.Do(req)
 	}
-	res, err := request(http.MethodGet, w.URL, nil)
+	// Home Assistant's read-only template endpoint uses POST, but the
+	// request body is fixed to an aggregate count. No general POST actions.
+	method := http.MethodGet
+	var body io.Reader
+	if w.HomeAssistantUpdates {
+		if w.Validate() != nil {
+			return unavailable(w)
+		}
+		method = http.MethodPost
+		body = strings.NewReader(`{"template":"{{ {'pending': states.update | selectattr('state','eq','on') | list | count} | to_json }}"}`)
+	}
+	res, err := request(method, w.URL, body)
 	if err != nil {
 		return unavailable(w)
 	}
