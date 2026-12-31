@@ -72,7 +72,7 @@
                 {{end}}
 
                 {{if eq .MetricsPosition "header"}}
-                <div class="metrics-header order-last w-full min-w-0 sm:order-none sm:ml-auto sm:w-auto sm:flex-1"
+                <div class="metrics-header{{if .CompactHeader}} metrics-header-compact{{end}} order-last w-full min-w-0 sm:order-none sm:ml-auto sm:w-auto sm:flex-1"
                     hx-get="/partial/metrics" hx-trigger="every 10s" hx-swap="morph:innerHTML" id="metrics-widget">
                     {{template "metrics.html" .}}
                 </div>

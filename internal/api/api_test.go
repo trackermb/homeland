@@ -703,6 +703,8 @@ func TestOptionalDashboardLayoutAndNoWidgetSecrets(t *testing.T) {
 settings:
   hide_calendar: true
   align_sidebar: true
+  metrics_position: header
+  compact_header: true
   cpu_temperature: true
   health_check:
     issues_only: true
@@ -752,7 +754,7 @@ embeds:
 			if strings.Contains(body, `id="calendar-widget"`) {
 				t.Fatal("calendar still rendered")
 			}
-			for _, s := range []string{"Queue", "card-metrics", "VMs", "CPU temp", "posters.example.invalid", "collapsed: true"} {
+			for _, s := range []string{"Queue", "card-metrics", "VMs", "CPU temp", "metrics-header-compact", "posters.example.invalid", "collapsed: true"} {
 				if !strings.Contains(body, s) {
 					t.Errorf("missing %q", s)
 				}

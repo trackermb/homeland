@@ -182,6 +182,7 @@ func (h *Handler) handleIndex(c *fiber.Ctx) error {
 		"HideThemeToggle":  cfg.Settings.HideThemeToggle,
 		"HideReload":       cfg.Settings.HideReload,
 		"MetricsPosition":  cfg.Settings.MetricsPosition,
+		"CompactHeader":    cfg.Settings.CompactHeader,
 		"CardOpacitySet":   cfg.Settings.CardOpacity != nil,
 		"CardOpacityStyle": cardOpacityStyle(cfg.Settings.CardOpacity),
 	}
