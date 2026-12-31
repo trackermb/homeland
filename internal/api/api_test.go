@@ -702,6 +702,7 @@ func TestOptionalDashboardLayoutAndNoWidgetSecrets(t *testing.T) {
 	cfg := `
 settings:
   hide_calendar: true
+  align_sidebar: true
   cpu_temperature: true
   health_check:
     issues_only: true

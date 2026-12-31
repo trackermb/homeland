@@ -12,6 +12,7 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -131,9 +132,42 @@ func newSession() *session {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
 }
+
+const maxBody = 2 << 20
+
+// A local collector may write a numeric JSON summary to a dedicated read-only
+// directory. Do not follow symlinks or accept arbitrary paths from a widget.
+func fileValues(w *config.Widget) []Value {
+	if w.Validate() != nil {
+		return unavailable(w)
+	}
+	dir := os.Getenv("HOMELAND_METRICS_DIR")
+	if dir == "" {
+		dir = "configs/metrics"
+	}
+	path := filepath.Join(dir, w.File)
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxBody || time.Since(info.ModTime()) > 2*time.Minute {
+		return unavailable(w)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return unavailable(w)
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxBody+1))
+	if err != nil || len(b) > maxBody {
+		return unavailable(w)
+	}
+	return parseValues(w, b)
+}
+
 func (s *session) fetch(ctx context.Context, w *config.Widget) []Value {
 	if w == nil {
 		return nil
+	}
+	if w.File != "" {
+		return fileValues(w)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -148,6 +182,13 @@ func (s *session) fetch(ctx context.Context, w *config.Widget) []Value {
 				return nil, fmt.Errorf("widget credential missing")
 			}
 			req.Header.Set(h, v)
+		}
+		if w.JellyfinTokenEnv != "" {
+			token, ok := os.LookupEnv(w.JellyfinTokenEnv)
+			if !ok || token == "" || strings.ContainsAny(token, "\"\\\r\n") {
+				return nil, fmt.Errorf("widget Jellyfin token missing or invalid")
+			}
+			req.Header.Set("Authorization", `MediaBrowser Token="`+token+`"`)
 		}
 		req.Header.Set("Accept", "application/json")
 		if body != nil {
@@ -189,7 +230,9 @@ func (s *session) fetch(ctx context.Context, w *config.Widget) []Value {
 		}
 		body, err := io.ReadAll(io.LimitReader(login.Body, 128))
 		login.Body.Close()
-		if err != nil || login.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != "Ok." {
+		// qBittorrent WebUI API versions return either 200 "Ok." or 204 No Content.
+		// In both cases the following authenticated GET must still succeed.
+		if err != nil || (login.StatusCode != http.StatusNoContent && (login.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != "Ok.")) {
 			return unavailable(w)
 		}
 		res, err = request(http.MethodGet, w.URL, nil)
@@ -202,11 +245,14 @@ func (s *session) fetch(ctx context.Context, w *config.Widget) []Value {
 		return unavailable(w)
 	}
 	s.loginRetry = time.Time{}
-	const maxBody = 2 << 20
 	b, err := io.ReadAll(io.LimitReader(res.Body, maxBody+1))
 	if err != nil || len(b) > maxBody {
 		return unavailable(w)
 	}
+	return parseValues(w, b)
+}
+
+func parseValues(w *config.Widget, b []byte) []Value {
 	var data any
 	if json.Unmarshal(b, &data) != nil {
 		return unavailable(w)

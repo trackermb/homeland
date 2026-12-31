@@ -9,6 +9,7 @@ settings:
   theme: dark
   metrics_position: header
   hide_calendar: true
+  align_sidebar: true
   cpu_temperature: true
   health_check:
     issues_only: true
@@ -19,7 +20,7 @@ settings:
     opacity: 65
   # Optional, when a trusted internal monitoring API provides VM status:
   # header_widgets:
-  #   - url: https://monitor.example/api/vm-summary
+  #   - file: vm-summary.json # local read-only collector output
   #     fields:
   #       - {label: VMs running, path: running}
   #       - {label: VMs offline, path: offline, amber_at: 1}
@@ -32,7 +33,7 @@ groups:
         description: Media server
         widget:
           url: http://jellyfin:8096/Sessions
-          headers_env: {X-Emby-Token: JELLYFIN_API_KEY}
+          jellyfin_token_env: JELLYFIN_API_KEY
           fields:
             - {label: Streams, format: count, where_present: NowPlayingItem}
       - name: Audiobookshelf
