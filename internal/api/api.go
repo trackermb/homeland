@@ -153,6 +153,7 @@ func (h *Handler) handleIndex(c *fiber.Ctx) error {
 		"IssuesOnly":       cfg.Settings.HealthCheck.IssuesOnly,
 		"WidgetValues":     h.widgetValues(groups),
 		"HeaderValues":     h.headerValues(cfg),
+		"ContainerTotal":   h.Widgets.ContainerTotal(cfg.Settings.ContainerCountWidgets),
 		"HideCalendar":     cfg.Settings.HideCalendar,
 		"AlignSidebar":     cfg.Settings.AlignSidebar,
 		"ShowCPUTemp":      cfg.Settings.CPUTemperature,
@@ -229,7 +230,7 @@ func (h *Handler) handlePartialCalendar(c *fiber.Ctx) error {
 
 func (h *Handler) handlePartialMetrics(c *fiber.Ctx) error {
 	cfg := h.ConfigMgr.Get()
-	return h.renderTemplate(c, "metrics.html", fiber.Map{"Metrics": h.MetricsCollect.Get(), "HeaderValues": h.headerValues(cfg), "ShowCPUTemp": cfg.Settings.CPUTemperature})
+	return h.renderTemplate(c, "metrics.html", fiber.Map{"Metrics": h.MetricsCollect.Get(), "HeaderValues": h.headerValues(cfg), "ContainerTotal": h.Widgets.ContainerTotal(cfg.Settings.ContainerCountWidgets), "ShowCPUTemp": cfg.Settings.CPUTemperature})
 }
 
 func (h *Handler) handlePartialBookmarks(c *fiber.Ctx) error {

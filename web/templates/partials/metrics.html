@@ -96,7 +96,7 @@
             <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
         </svg>
         <span class="text-surface-500 dark:text-surface-400">Containers</span>
-        <span class="font-semibold tabular-nums text-surface-800 dark:text-surface-100">{{if .Metrics.ContainerAvailable}}{{.Metrics.ContainerCount}}{{else}}N/A{{end}}</span>
+        <span class="font-semibold tabular-nums text-surface-800 dark:text-surface-100">{{if .ContainerTotal}}{{.ContainerTotal.Text}}{{else if .Metrics.ContainerAvailable}}{{.Metrics.ContainerCount}}{{else}}N/A{{end}}</span>
     </div>
 
     <!-- CPUs -->

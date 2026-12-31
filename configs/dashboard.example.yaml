@@ -24,6 +24,16 @@ settings:
   #   - file: vm-summary.json # local read-only collector output
   #     fields:
   #       - {label: Active VMs, path: running, total_path: total, format: ratio}
+  # Optional: replace the native local Docker count with the sum of explicitly
+  # configured hosts. Each source must return one numeric count; any unavailable
+  # source makes the full total unavailable instead of omitting that host.
+  # container_count_widgets:
+  #   - url: http://arcane:3552/api/agents/0/containers/counts
+  #     headers_env: {X-API-Key: ARCANE_API_KEY}
+  #     fields: [{label: Containers, path: data.totalContainers}]
+  #   - url: http://arcane:3552/api/agents/REMOTE_AGENT_ID/containers/counts
+  #     headers_env: {X-API-Key: ARCANE_API_KEY}
+  #     fields: [{label: Containers, path: data.totalContainers}]
 groups:
   - name: Media
     apps:
