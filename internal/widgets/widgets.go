@@ -23,6 +23,7 @@ import (
 
 type Value struct {
 	Label, Text, Level string
+	HealthOnly         bool
 }
 
 type Collector struct {
@@ -78,7 +79,7 @@ func unavailable(w *config.Widget) []Value {
 	}
 	v := make([]Value, 0, len(w.Fields))
 	for _, f := range w.Fields {
-		v = append(v, Value{Label: f.Label, Text: "—", Level: "unavailable"})
+		v = append(v, Value{Label: f.Label, Text: "—", Level: "unavailable", HealthOnly: f.HealthOnly})
 	}
 	return v
 }
@@ -215,6 +216,14 @@ func (s *session) fetch(ctx context.Context, w *config.Widget) []Value {
 			}
 			req.Header.Set("Authorization", `MediaBrowser Token="`+token+`"`)
 		}
+		if w.Kopia != nil {
+			user, ok := os.LookupEnv(w.Kopia.UsernameEnv)
+			password, ok2 := os.LookupEnv(w.Kopia.PasswordEnv)
+			if !ok || !ok2 || user == "" || password == "" {
+				return nil, fmt.Errorf("Kopia credential missing")
+			}
+			req.SetBasicAuth(user, password)
+		}
 		if w.Homebridge != nil && method == http.MethodGet && s.homebridgeToken != "" {
 			req.Header.Set("Authorization", "Bearer "+s.homebridgeToken)
 		}
@@ -232,6 +241,12 @@ func (s *session) fetch(ctx context.Context, w *config.Widget) []Value {
 			req.Header.Set("Referer", u.Scheme+"://"+u.Host+"/")
 		}
 		return s.client.Do(req)
+	}
+	if w.ArcaneBackupHealth {
+		return arcaneBackupValues(w, request)
+	}
+	if w.Kopia != nil {
+		return kopiaBackupValues(w, request, time.Now())
 	}
 	if w.ProwlarrHealth {
 		return prowlarrValues(w, request)
@@ -308,7 +323,7 @@ func (s *session) fetch(ctx context.Context, w *config.Widget) []Value {
 // never returns upstream data or authentication material in an error.
 func responseJSON(r *http.Response, target any) error {
 	defer r.Body.Close()
-	if r.StatusCode != http.StatusOK {
+	if r.StatusCode < 200 || r.StatusCode >= 300 {
 		return fmt.Errorf("metric request failed")
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
@@ -519,7 +534,7 @@ func parseValues(w *config.Widget, b []byte) []Value {
 		} else if f.AmberAt != nil && n >= *f.AmberAt {
 			level = "warning"
 		}
-		out[i] = Value{Label: f.Label, Text: text, Level: level}
+		out[i] = Value{Label: f.Label, Text: text, Level: level, HealthOnly: f.HealthOnly}
 	}
 	return out
 }
@@ -565,6 +580,17 @@ func format(data any, f config.WidgetField) (string, float64, bool) {
 				n++
 			}
 		}
+	case "datetime_short":
+		ts, ok := data.(float64)
+		if !ok || ts <= 0 || ts > 253402300799 || math.Trunc(ts) != ts {
+			return "", 0, false
+		}
+		t := time.Unix(int64(ts), 0).Local()
+		now := time.Now().Local()
+		if t.Year() == now.Year() && t.YearDay() == now.YearDay() {
+			return t.Format("15:04"), ts, true
+		}
+		return t.Format("02 Jan 15:04"), ts, true
 	case "boolean":
 		b, ok := data.(bool)
 		if !ok {

@@ -190,13 +190,14 @@ type Group struct {
 
 // App represents a single application entry.
 type App struct {
-	Name        string       `yaml:"name"`
-	URL         string       `yaml:"url"`
-	Icon        string       `yaml:"icon"`
-	Description string       `yaml:"description"`
-	HealthCheck *HealthCheck `yaml:"healthcheck,omitempty"`
-	Widget      *Widget      `yaml:"widget,omitempty" json:"-"`
-	Widgets     []*Widget    `yaml:"widgets,omitempty" json:"-"`
+	Name              string       `yaml:"name"`
+	URL               string       `yaml:"url"`
+	Icon              string       `yaml:"icon"`
+	Description       string       `yaml:"description"`
+	HealthCheck       *HealthCheck `yaml:"healthcheck,omitempty"`
+	Widget            *Widget      `yaml:"widget,omitempty" json:"-"`
+	Widgets           []*Widget    `yaml:"widgets,omitempty" json:"-"`
+	HealthFromWidgets bool         `yaml:"health_from_widgets,omitempty" json:"-"`
 	// Source tracks where this app was discovered ("yaml" or "docker")
 	Source string `yaml:"-"`
 	// ContainerState is the Docker state ("running", "exited", ...) of a
@@ -216,7 +217,7 @@ func (a App) validateWidgets() error {
 	if a.Widget != nil && len(a.Widgets) != 0 {
 		return fmt.Errorf("use widget or widgets, not both")
 	}
-	fields := 0
+	fields, total := 0, 0
 	for _, w := range a.MetricWidgets() {
 		if w == nil {
 			return fmt.Errorf("null widget")
@@ -224,7 +225,19 @@ func (a App) validateWidgets() error {
 		if err := w.Validate(); err != nil {
 			return err
 		}
-		fields += len(w.Fields)
+		total += len(w.Fields)
+		for _, f := range w.Fields {
+			if f.HealthOnly {
+				if !a.HealthFromWidgets {
+					return fmt.Errorf("health_only fields require health_from_widgets")
+				}
+			} else {
+				fields++
+			}
+		}
+	}
+	if total > 8 {
+		return fmt.Errorf("app widgets require at most eight total fields")
 	}
 	if fields > 3 {
 		return fmt.Errorf("app widgets require at most three combined fields")

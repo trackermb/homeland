@@ -152,6 +152,7 @@ func (h *Handler) handleIndex(c *fiber.Ctx) error {
 		"ShowHistory":      cfg.Settings.HealthCheck.ShowHistory,
 		"IssuesOnly":       cfg.Settings.HealthCheck.IssuesOnly,
 		"WidgetValues":     h.widgetValues(groups),
+		"WidgetAlerts":     h.widgetAlerts(groups),
 		"HeaderValues":     h.headerValues(cfg),
 		"ContainerTotal":   h.Widgets.ContainerTotal(cfg.Settings.ContainerCountWidgets),
 		"HideCalendar":     cfg.Settings.HideCalendar,
@@ -204,14 +205,16 @@ func (h *Handler) handlePartialGrid(c *fiber.Ctx) error {
 		"ShowHistory":  cfg.Settings.HealthCheck.ShowHistory,
 		"IssuesOnly":   cfg.Settings.HealthCheck.IssuesOnly,
 		"WidgetValues": h.widgetValues(groups),
+		"WidgetAlerts": h.widgetAlerts(groups),
 		"Summary":      summarize(healthMap),
 	}
 	return h.renderTemplate(c, "app_grid.html", data)
 }
 
 func (h *Handler) handlePartialHealth(c *fiber.Ctx) error {
-	healthMap, _ := h.appMaps(h.getMergedGroups(h.ConfigMgr.Get()))
-	return h.renderTemplate(c, "health_dot.html", fiber.Map{"HealthMap": healthMap})
+	groups := h.getMergedGroups(h.ConfigMgr.Get())
+	healthMap, _ := h.appMaps(groups)
+	return h.renderTemplate(c, "health_dot.html", fiber.Map{"HealthMap": healthMap, "WidgetAlerts": h.widgetAlerts(groups)})
 }
 
 func (h *Handler) handlePartialCalendar(c *fiber.Ctx) error {
@@ -303,6 +306,18 @@ func (h *Handler) widgetValues(groups []config.Group) map[*config.Widget][]widge
 		for _, a := range g.Apps {
 			for _, w := range a.MetricWidgets() {
 				out[w] = h.Widgets.Values(w)
+			}
+		}
+	}
+	return out
+}
+
+func (h *Handler) widgetAlerts(groups []config.Group) map[string]widgets.Alert {
+	out := make(map[string]widgets.Alert)
+	for _, g := range groups {
+		for _, a := range g.Apps {
+			if a.HealthFromWidgets {
+				out[a.Name] = h.Widgets.MetricAlert(a)
 			}
 		}
 	}
