@@ -1,4 +1,4 @@
-# Homeland 🏠
+# Homeland 🏠 -- I have added feature i would use via grok and chatgpt 100% vib coded upgrades
 
 A lightweight, self-hosted homepage dashboard for homelab environments. Built with **Go**, **HTMX**, **Alpine.js**, and **Tailwind CSS**.
 
