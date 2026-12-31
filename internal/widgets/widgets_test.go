@@ -377,6 +377,7 @@ func TestHomebridgeUpdatesTokenReuse(t *testing.T) {
 				w.WriteHeader(403)
 				return
 			}
+			w.WriteHeader(http.StatusCreated)
 			fmt.Fprint(w, `{"access_token":"test-auth","token_type":"Bearer","expires_in":28800}`)
 		case "/api/plugins":
 			if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer test-auth" {

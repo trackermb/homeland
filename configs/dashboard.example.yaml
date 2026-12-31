@@ -125,12 +125,31 @@ groups:
         url: https://arcane.example
         icon: arcane
         description: Docker management
+        health_from_widgets: true
+        widgets:
+          - url: http://arcane:3552/api/agents/0/containers/counts
+            headers_env: {X-API-Key: ARCANE_API_KEY}
+            fields:
+              - {label: Updates, path: data.updatesAvailable, amber_at: 1}
+              - {label: Unhealthy, path: data.unhealthyContainers, red_at: 1}
+          - url: http://arcane:3552/api/agents/0/jobs
+            arcane_backup_health: true
+            headers_env: {X-API-Key: ARCANE_API_KEY}
+            fields: [{label: Backup status, path: state, health_only: true, amber_at: 1, red_at: 2}]
+      - name: Kopia
+        url: https://kopia.example
+        icon: kopia
+        description: Backup snapshots
+        health_from_widgets: true
         widget:
-          url: http://arcane:3552/api/agents/0/containers/counts
-          headers_env: {X-API-Key: ARCANE_API_KEY}
+          url: http://kopia:51515/api/v1/sources
+          kopia_auth:
+            username_env: KOPIA_SERVER_USERNAME
+            password_env: KOPIA_SERVER_PASSWORD
           fields:
-            - {label: Updates, path: data.updatesAvailable, amber_at: 1}
-            - {label: Unhealthy, path: data.unhealthyContainers, red_at: 1}
+            - {label: Last backup, path: last, format: datetime_short}
+            - {label: Next backup, path: next, format: datetime_short}
+            - {label: Backup status, path: state, health_only: true, amber_at: 1, red_at: 2}
       - name: Home Assistant
         url: https://hass.example
         icon: home-assistant

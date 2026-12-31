@@ -17,10 +17,17 @@ type Widget struct {
 	HomeAssistantUpdates bool              `yaml:"homeassistant_updates"` // fixed read-only update count template
 	Fields               []WidgetField     `yaml:"fields"`
 	// Optional qBittorrent WebUI login; the session stays server-side.
-	QBittorrent       *QBittorrentAuth `yaml:"qbittorrent_auth"`
-	DelugePasswordEnv string           `yaml:"deluge_password_env"` // fixed Deluge session transfer-rate RPC
-	ProwlarrHealth    bool             `yaml:"prowlarr_health"`     // enabled indexers and reported failure status
-	Homebridge        *HomebridgeAuth  `yaml:"homebridge_auth"`     // cached token for read-only plugin update counts
+	QBittorrent        *QBittorrentAuth `yaml:"qbittorrent_auth"`
+	DelugePasswordEnv  string           `yaml:"deluge_password_env"` // fixed Deluge session transfer-rate RPC
+	ProwlarrHealth     bool             `yaml:"prowlarr_health"`     // enabled indexers and reported failure status
+	Homebridge         *HomebridgeAuth  `yaml:"homebridge_auth"`     // cached token for read-only plugin update counts
+	ArcaneBackupHealth bool             `yaml:"arcane_backup_health"`
+	Kopia              *KopiaAuth       `yaml:"kopia_auth"`
+}
+
+type KopiaAuth struct {
+	UsernameEnv string `yaml:"username_env"`
+	PasswordEnv string `yaml:"password_env"`
 }
 
 type HomebridgeAuth struct {
@@ -41,6 +48,7 @@ type WidgetField struct {
 	WherePresent string   `yaml:"where_present"` // count only: include items with this non-null field
 	AmberAt      *float64 `yaml:"amber_at"`
 	RedAt        *float64 `yaml:"red_at"`
+	HealthOnly   bool     `yaml:"health_only,omitempty"`
 }
 
 var metricFilename = regexp.MustCompile(`^[A-Za-z0-9_-]+\.json$`)
@@ -49,7 +57,7 @@ var headerName = regexp.MustCompile(`^[A-Za-z0-9!#$%&'*+.^_|` + "`" + `~-]+$`)
 
 func (w *Widget) Validate() error {
 	if w.File != "" {
-		if w.URL != "" || len(w.HeadersEnv) != 0 || w.JellyfinTokenEnv != "" || w.QBittorrent != nil || w.HomeAssistantUpdates || w.DelugePasswordEnv != "" || w.ProwlarrHealth || w.Homebridge != nil || !metricFilename.MatchString(w.File) {
+		if w.URL != "" || len(w.HeadersEnv) != 0 || w.JellyfinTokenEnv != "" || w.QBittorrent != nil || w.HomeAssistantUpdates || w.DelugePasswordEnv != "" || w.ProwlarrHealth || w.Homebridge != nil || w.ArcaneBackupHealth || w.Kopia != nil || !metricFilename.MatchString(w.File) {
 			return fmt.Errorf("file widget requires a simple JSON filename and no URL or authentication")
 		}
 	} else {
@@ -60,6 +68,32 @@ func (w *Widget) Validate() error {
 		for h, e := range w.HeadersEnv {
 			if !headerName.MatchString(h) || !envName.MatchString(e) || strings.EqualFold(h, "host") || strings.EqualFold(h, "content-length") {
 				return fmt.Errorf("invalid widget header or environment reference")
+			}
+		}
+		if w.ArcaneBackupHealth || w.Kopia != nil {
+			if w.ProwlarrHealth || w.Homebridge != nil || w.HomeAssistantUpdates || w.JellyfinTokenEnv != "" || w.DelugePasswordEnv != "" || w.QBittorrent != nil || u.RawPath != "" || u.RawQuery != "" {
+				return fmt.Errorf("backup metrics require a dedicated read-only endpoint")
+			}
+			if w.ArcaneBackupHealth {
+				auth := false
+				for h := range w.HeadersEnv {
+					if strings.EqualFold(h, "x-api-key") {
+						auth = true
+					}
+				}
+				if w.Kopia != nil || !auth || !regexp.MustCompile(`^/api/agents/[A-Za-z0-9_-]+/jobs$`).MatchString(u.Path) {
+					return fmt.Errorf("arcane_backup_health requires an agent jobs endpoint and X-Api-Key")
+				}
+			}
+			if w.Kopia != nil {
+				if !envName.MatchString(w.Kopia.UsernameEnv) || !envName.MatchString(w.Kopia.PasswordEnv) || u.Path != "/api/v1/sources" {
+					return fmt.Errorf("kopia_auth requires /api/v1/sources and credential environment references")
+				}
+				for h := range w.HeadersEnv {
+					if strings.EqualFold(h, "authorization") {
+						return fmt.Errorf("kopia_auth cannot combine with Authorization header")
+					}
+				}
 			}
 		}
 		if w.ProwlarrHealth {
@@ -123,7 +157,7 @@ func (w *Widget) Validate() error {
 			return fmt.Errorf("widget field label must be 1–30 characters")
 		}
 		switch f.Format {
-		case "", "number", "count", "bytes_per_second", "boolean", "ratio":
+		case "", "number", "count", "bytes_per_second", "boolean", "ratio", "datetime_short":
 		default:
 			return fmt.Errorf("unknown widget field format")
 		}

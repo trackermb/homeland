@@ -119,3 +119,28 @@ func TestHealthWidgetValidation(t *testing.T) {
 		t.Fatal("mixed auth modes accepted")
 	}
 }
+
+func TestBackupWidgetValidation(t *testing.T) {
+	f := []WidgetField{{Label: "Backup", Path: "state", HealthOnly: true}}
+	arc := &Widget{URL: "http://arcane.example/api/agents/0/jobs", ArcaneBackupHealth: true, HeadersEnv: map[string]string{"X-Api-Key": "ARCANE_KEY"}, Fields: f}
+	kopia := &Widget{URL: "http://kopia.example/api/v1/sources", Kopia: &KopiaAuth{UsernameEnv: "KOPIA_USER", PasswordEnv: "KOPIA_PASSWORD"}, Fields: f}
+	for _, w := range []*Widget{arc, kopia} {
+		if err := w.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		if err := (App{Widget: w}).validateWidgets(); err == nil {
+			t.Fatal("unopted hidden metric accepted")
+		}
+		if err := (App{Widget: w, HealthFromWidgets: true}).validateWidgets(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	arc.URL = "http://arcane.example/api/agents/0/jobs/run"
+	if arc.Validate() == nil {
+		t.Fatal("invalid backup endpoint accepted")
+	}
+	kopia.URL = "http://kopia.example/api/v1/snapshot"
+	if kopia.Validate() == nil {
+		t.Fatal("invalid Kopia endpoint accepted")
+	}
+}

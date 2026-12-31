@@ -1,7 +1,9 @@
 {{define "health_dot.html"}}
 {{range $name, $health := .HealthMap}}
 {{$status := printf "%s" $health.Status}}
-<span id="health-{{$name}}" title="{{$name}}: {{healthTitle $health}}"
+{{$alert := index $.WidgetAlerts $name}}
+{{if eq $alert.Status "down"}}{{$status = "down"}}{{else if and (eq $status "up") (eq $alert.Status "unknown")}}{{$status = "unknown"}}{{end}}
+<span id="health-{{$name}}" title="{{$name}}: {{healthTitle $health}}{{if $alert.Reason}}; {{$alert.Reason}}{{end}}"
     class="status-dot {{if eq $status "up"}}status-up{{else if eq $status "down"}}status-down{{else}}status-unknown{{end}}"></span>
 {{end}}
 {{end}}
