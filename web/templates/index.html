@@ -178,7 +178,7 @@
             </div>
 
             <!-- ── Right: Sidebar Widgets (1/4 width) ── -->
-            <aside class="space-y-5">
+            <aside class="space-y-5{{if and .AlignSidebar .HideCalendar .Summary.Checked}} lg:pt-12{{end}}">
                 {{if not .HideCalendar}}
                 <div class="panel" hx-get="/partial/calendar" hx-trigger="load, every 60s" hx-swap="morph:innerHTML"
                     hx-vals="js:{date: localDate()}"

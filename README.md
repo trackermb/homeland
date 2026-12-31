@@ -394,3 +394,34 @@ Use the same widget schema in `settings.header_widgets` for an existing
 read-only VM monitoring endpoint (example included). Homeland does not require
 libvirt access or run privileged commands to obtain VM status. A missing
 monitoring endpoint is not silently interpreted as all VMs online.
+
+
+A local monitoring collector can also write a small JSON status file to
+`configs/metrics/` (or the directory named by `HOMELAND_METRICS_DIR`). Use
+`file: vm-summary.json` instead of `url` with the same `fields` schema.
+Only a simple JSON filename is accepted; symlinks, non-regular files, files
+over 2 MiB and files older than two minutes show unavailable. For example:
+
+```yaml
+settings:
+  hide_calendar: true
+  align_sidebar: true # align bookmarks with the first app section on desktop
+  header_widgets:
+    - file: vm-summary.json
+      fields:
+        - {label: VMs running, path: running}
+        - {label: VMs offline, path: offline, amber_at: 1}
+```
+
+A host-side collector can summarize its VM status without giving Homeland
+access to libvirt, a privileged socket or a new network service. Write the
+JSON atomically, refresh it at least once a minute, and mount the directory
+read-only into the app. `align_sidebar` is opt-in and applies while the
+calendar is hidden and a service summary is present.
+
+
+For Jellyfin versions that disable legacy authentication, configure
+`jellyfin_token_env: JELLYFIN_API_KEY` rather than `X-Emby-Token`. Homeland
+constructs the standard `Authorization: MediaBrowser Token="..."` header
+server-side from the existing API token. The raw token never appears in
+the YAML, API response, or browser HTML.

@@ -135,6 +135,7 @@ type Settings struct {
 	// HideReload removes the reload-config button. File watching still reloads.
 	HideReload     bool      `yaml:"hide_reload"`
 	HideCalendar   bool      `yaml:"hide_calendar"`
+	AlignSidebar   bool      `yaml:"align_sidebar"`
 	CPUTemperature bool      `yaml:"cpu_temperature"`
 	HeaderWidgets  []*Widget `yaml:"header_widgets" json:"-"`
 }

@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/abhixops/homeland/internal/config"
 )
@@ -100,5 +103,86 @@ func TestRefreshRemovesOldSourceAndCopiesValues(t *testing.T) {
 	c.refresh(context.Background(), &config.Config{})
 	if c.Values(source)[0].Level != "unavailable" {
 		t.Fatal("old source survives reload")
+	}
+}
+
+func TestQBittorrentNoContentLogin(t *testing.T) {
+	t.Setenv("QBT_TEST_USER", "user")
+	t.Setenv("QBT_TEST_PASS", "pass")
+	var login atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v2/auth/login":
+			login.Add(1)
+			if r.Method != "POST" || r.FormValue("password") != "pass" {
+				w.WriteHeader(403)
+				return
+			}
+			http.SetCookie(w, &http.Cookie{Name: "QBT_SESSION", Value: "valid", Path: "/"})
+			w.WriteHeader(http.StatusNoContent)
+		case "/api/v2/transfer/info":
+			if ck, err := r.Cookie("QBT_SESSION"); err != nil || ck.Value != "valid" {
+				w.WriteHeader(403)
+				return
+			}
+			fmt.Fprint(w, `{"dl_info_speed": 1048576}`)
+		}
+	}))
+	defer srv.Close()
+	w := &config.Widget{URL: srv.URL + "/api/v2/transfer/info", QBittorrent: &config.QBittorrentAuth{UsernameEnv: "QBT_TEST_USER", PasswordEnv: "QBT_TEST_PASS"}, Fields: []config.WidgetField{{Label: "Down", Path: "dl_info_speed", Format: "bytes_per_second"}}}
+	s := newSession()
+	for i := 0; i < 2; i++ {
+		if v := s.fetch(context.Background(), w); v[0].Text != "1.0 MiB/s" {
+			t.Fatal(v)
+		}
+	}
+	if login.Load() != 1 {
+		t.Fatal(login.Load())
+	}
+}
+
+func TestLocalMetricsFile(t *testing.T) {
+	d := t.TempDir()
+	t.Setenv("HOMELAND_METRICS_DIR", d)
+	p := filepath.Join(d, "vm-summary.json")
+	if err := os.WriteFile(p, []byte(`{"running":1,"offline":0,"hidden":"not rendered"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	w := &config.Widget{File: "vm-summary.json", Fields: []config.WidgetField{{Label: "VMs running", Path: "running"}}}
+	if v := newSession().fetch(context.Background(), w); v[0].Text != "1" {
+		t.Fatal(v)
+	}
+	if err := os.Chtimes(p, time.Now().Add(-3*time.Minute), time.Now().Add(-3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if v := newSession().fetch(context.Background(), w); v[0].Level != "unavailable" {
+		t.Fatal("stale data accepted")
+	}
+	if err := os.Symlink(p, filepath.Join(d, "link.json")); err != nil {
+		t.Fatal(err)
+	}
+	w.File = "link.json"
+	if v := newSession().fetch(context.Background(), w); v[0].Level != "unavailable" {
+		t.Fatal("symlink accepted")
+	}
+	w.File = "../vm-summary.json"
+	if v := newSession().fetch(context.Background(), w); v[0].Level != "unavailable" {
+		t.Fatal("traversal accepted")
+	}
+}
+
+func TestModernJellyfinAuth(t *testing.T) {
+	t.Setenv("JELLYFIN_WIDGET_TEST", "test-key")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != `MediaBrowser Token="test-key"` {
+			w.WriteHeader(401)
+			return
+		}
+		fmt.Fprint(w, `[{"NowPlayingItem":{"Name":"not exposed"}},{}]`)
+	}))
+	defer srv.Close()
+	w := &config.Widget{URL: srv.URL, JellyfinTokenEnv: "JELLYFIN_WIDGET_TEST", Fields: []config.WidgetField{{Label: "Streams", Format: "count", WherePresent: "NowPlayingItem"}}}
+	if v := newSession().fetch(context.Background(), w); v[0].Text != "1" {
+		t.Fatal(v)
 	}
 }

@@ -154,6 +154,7 @@ func (h *Handler) handleIndex(c *fiber.Ctx) error {
 		"WidgetValues":     h.widgetValues(groups),
 		"HeaderValues":     h.headerValues(cfg),
 		"HideCalendar":     cfg.Settings.HideCalendar,
+		"AlignSidebar":     cfg.Settings.AlignSidebar,
 		"ShowCPUTemp":      cfg.Settings.CPUTemperature,
 		"Summary":          summarize(healthMap),
 		"HealthMap":        healthMap,

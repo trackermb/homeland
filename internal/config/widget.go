@@ -10,9 +10,11 @@ import (
 // Widget is an opt-in, server-side JSON metrics source. Header values are
 // referenced by environment variable name, never serialized in the app API.
 type Widget struct {
-	URL        string            `yaml:"url"`
-	HeadersEnv map[string]string `yaml:"headers_env"`
-	Fields     []WidgetField     `yaml:"fields"`
+	URL              string            `yaml:"url"`
+	File             string            `yaml:"file"` // JSON file name in the dedicated metrics directory
+	HeadersEnv       map[string]string `yaml:"headers_env"`
+	JellyfinTokenEnv string            `yaml:"jellyfin_token_env"` // modern MediaBrowser Authorization scheme
+	Fields           []WidgetField     `yaml:"fields"`
 	// Optional qBittorrent WebUI login; the session stays server-side.
 	QBittorrent *QBittorrentAuth `yaml:"qbittorrent_auth"`
 }
@@ -31,22 +33,39 @@ type WidgetField struct {
 	RedAt        *float64 `yaml:"red_at"`
 }
 
+var metricFilename = regexp.MustCompile(`^[A-Za-z0-9_-]+\.json$`)
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 var headerName = regexp.MustCompile(`^[A-Za-z0-9!#$%&'*+.^_|` + "`" + `~-]+$`)
 
 func (w *Widget) Validate() error {
-	u, err := url.Parse(w.URL)
-	if err != nil || u == nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
-		return fmt.Errorf("widget URL must be an absolute HTTP(S) URL without embedded credentials or fragment")
-	}
-	for h, e := range w.HeadersEnv {
-		if !headerName.MatchString(h) || !envName.MatchString(e) || strings.EqualFold(h, "host") || strings.EqualFold(h, "content-length") {
-			return fmt.Errorf("invalid widget header or environment reference")
+	if w.File != "" {
+		if w.URL != "" || len(w.HeadersEnv) != 0 || w.JellyfinTokenEnv != "" || w.QBittorrent != nil || !metricFilename.MatchString(w.File) {
+			return fmt.Errorf("file widget requires a simple JSON filename and no URL or authentication")
 		}
-	}
-	if w.QBittorrent != nil {
-		if !envName.MatchString(w.QBittorrent.UsernameEnv) || !envName.MatchString(w.QBittorrent.PasswordEnv) || !strings.HasSuffix(u.Path, "/api/v2/transfer/info") {
-			return fmt.Errorf("qbittorrent_auth requires username/password environment names and an /api/v2/transfer/info URL")
+	} else {
+		u, err := url.Parse(w.URL)
+		if err != nil || u == nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+			return fmt.Errorf("widget URL must be an absolute HTTP(S) URL without embedded credentials or fragment")
+		}
+		for h, e := range w.HeadersEnv {
+			if !headerName.MatchString(h) || !envName.MatchString(e) || strings.EqualFold(h, "host") || strings.EqualFold(h, "content-length") {
+				return fmt.Errorf("invalid widget header or environment reference")
+			}
+		}
+		if w.JellyfinTokenEnv != "" {
+			if !envName.MatchString(w.JellyfinTokenEnv) || w.QBittorrent != nil {
+				return fmt.Errorf("jellyfin_token_env must name a token environment variable and cannot be combined with qbittorrent_auth")
+			}
+			for h := range w.HeadersEnv {
+				if strings.EqualFold(h, "authorization") {
+					return fmt.Errorf("jellyfin_token_env cannot be combined with an Authorization header")
+				}
+			}
+		}
+		if w.QBittorrent != nil {
+			if !envName.MatchString(w.QBittorrent.UsernameEnv) || !envName.MatchString(w.QBittorrent.PasswordEnv) || !strings.HasSuffix(u.Path, "/api/v2/transfer/info") {
+				return fmt.Errorf("qbittorrent_auth requires username/password environment names and an /api/v2/transfer/info URL")
+			}
 		}
 	}
 	if len(w.Fields) == 0 || len(w.Fields) > 3 {
