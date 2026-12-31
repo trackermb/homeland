@@ -104,6 +104,12 @@ groups:
         url: https://hass.example
         icon: home-assistant
         description: Home automation
+        widget:
+          url: http://homeassistant:8123/api/template
+          homeassistant_updates: true
+          headers_env: {Authorization: HOME_ASSISTANT_AUTH} # env contains Bearer <token>
+          fields:
+            - {label: Updates, path: pending, amber_at: 1}
       - name: Uptime Kuma
         url: https://uptime.example
         icon: uptime-kuma

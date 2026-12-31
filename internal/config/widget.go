@@ -10,11 +10,12 @@ import (
 // Widget is an opt-in, server-side JSON metrics source. Header values are
 // referenced by environment variable name, never serialized in the app API.
 type Widget struct {
-	URL              string            `yaml:"url"`
-	File             string            `yaml:"file"` // JSON file name in the dedicated metrics directory
-	HeadersEnv       map[string]string `yaml:"headers_env"`
-	JellyfinTokenEnv string            `yaml:"jellyfin_token_env"` // modern MediaBrowser Authorization scheme
-	Fields           []WidgetField     `yaml:"fields"`
+	URL                  string            `yaml:"url"`
+	File                 string            `yaml:"file"` // JSON file name in the dedicated metrics directory
+	HeadersEnv           map[string]string `yaml:"headers_env"`
+	JellyfinTokenEnv     string            `yaml:"jellyfin_token_env"`    // modern MediaBrowser Authorization scheme
+	HomeAssistantUpdates bool              `yaml:"homeassistant_updates"` // fixed read-only update count template
+	Fields               []WidgetField     `yaml:"fields"`
 	// Optional qBittorrent WebUI login; the session stays server-side.
 	QBittorrent *QBittorrentAuth `yaml:"qbittorrent_auth"`
 }
@@ -40,7 +41,7 @@ var headerName = regexp.MustCompile(`^[A-Za-z0-9!#$%&'*+.^_|` + "`" + `~-]+$`)
 
 func (w *Widget) Validate() error {
 	if w.File != "" {
-		if w.URL != "" || len(w.HeadersEnv) != 0 || w.JellyfinTokenEnv != "" || w.QBittorrent != nil || !metricFilename.MatchString(w.File) {
+		if w.URL != "" || len(w.HeadersEnv) != 0 || w.JellyfinTokenEnv != "" || w.QBittorrent != nil || w.HomeAssistantUpdates || !metricFilename.MatchString(w.File) {
 			return fmt.Errorf("file widget requires a simple JSON filename and no URL or authentication")
 		}
 	} else {
@@ -51,6 +52,17 @@ func (w *Widget) Validate() error {
 		for h, e := range w.HeadersEnv {
 			if !headerName.MatchString(h) || !envName.MatchString(e) || strings.EqualFold(h, "host") || strings.EqualFold(h, "content-length") {
 				return fmt.Errorf("invalid widget header or environment reference")
+			}
+		}
+		if w.HomeAssistantUpdates {
+			auth := false
+			for h := range w.HeadersEnv {
+				if strings.EqualFold(h, "authorization") {
+					auth = true
+				}
+			}
+			if !auth || u.Path != "/api/template" || u.RawQuery != "" || u.RawPath != "" || w.JellyfinTokenEnv != "" || w.QBittorrent != nil {
+				return fmt.Errorf("homeassistant_updates requires /api/template and an Authorization environment reference")
 			}
 		}
 		if w.JellyfinTokenEnv != "" {

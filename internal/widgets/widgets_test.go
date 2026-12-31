@@ -2,6 +2,7 @@ package widgets
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -200,5 +201,33 @@ func TestRatioMetric(t *testing.T) {
 	w.Fields[0].TotalPath = ""
 	if w.Validate() == nil {
 		t.Fatal("ratio accepted without denominator")
+	}
+}
+
+func TestHomeAssistantUpdates(t *testing.T) {
+	t.Setenv("HA_TEST_AUTH", "Bearer test")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/template" || r.Header.Get("Authorization") != "Bearer test" || r.Header.Get("Content-Type") != "application/json" {
+			t.Errorf("wrong request method, path or headers")
+			w.WriteHeader(400)
+			return
+		}
+		var req map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req) != 1 || req["template"] != "{{ {'pending': states.update | selectattr('state','eq','on') | list | count} | to_json }}" {
+			t.Errorf("wrong template")
+			w.WriteHeader(400)
+			return
+		}
+		fmt.Fprint(w, `{"pending":3}`)
+	}))
+	defer srv.Close()
+	one := 1.0
+	w := &config.Widget{URL: srv.URL + "/api/template", HomeAssistantUpdates: true, HeadersEnv: map[string]string{"Authorization": "HA_TEST_AUTH"}, Fields: []config.WidgetField{{Label: "Updates", Path: "pending", AmberAt: &one}}}
+	if v := newSession().fetch(context.Background(), w); v[0].Text != "3" || v[0].Level != "warning" {
+		t.Fatal(v)
+	}
+	w.URL = srv.URL + "/api/services/update/install"
+	if v := newSession().fetch(context.Background(), w); v[0].Level != "unavailable" {
+		t.Fatal(v)
 	}
 }
